@@ -25,7 +25,7 @@ for (const width of [320, 360, 390, 430, 768, 1024, 1440, 1920]) {
     await page.setViewportSize({ width, height: 800 });
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/');
-    await expect(page.locator('#fields')).toBeDisabled();
+    await expect(page.locator('#day')).toBeDisabled();
     await expect(page.locator('#status')).toContainText('尚未開放');
     const metrics = await page.locator('main').evaluate(main => {
       const rect = main.getBoundingClientRect();
