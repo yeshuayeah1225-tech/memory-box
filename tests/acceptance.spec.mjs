@@ -94,3 +94,20 @@ test('keeps selection after interrupted upload and resumes the same batch', asyn
   expect(batches).toBe(1);
   expect(completed.size).toBe(2);
 });
+
+test('back to top stays inside the white container at the footer', async ({ page }) => {
+  await intercept(page, route => route.fulfill({ json: { event: { ...event, uploadsEnabled: false }, limits } }));
+  await page.setViewportSize({ width: 390, height: 300 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  const top = page.locator('#top');
+  await expect(top).toBeVisible();
+  const button = await top.boundingBox();
+  const main = await page.locator('main').boundingBox();
+  expect(button.x).toBeGreaterThanOrEqual(main.x);
+  expect(button.x + button.width).toBeLessThanOrEqual(main.x + main.width);
+  expect(button.y + button.height).toBeLessThanOrEqual(main.y + main.height + 1);
+  await top.click();
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
+});
