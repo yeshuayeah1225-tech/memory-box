@@ -47,7 +47,8 @@ test('official policy and legacy redirect work', async ({ page }) => {
   await page.goto('/terms.html');
   await expect(page).toHaveURL(/privacy\.html$/);
   await expect(page.getByRole('heading', { name: '隱私權與分享說明' })).toBeVisible();
-  await expect(page.locator('main')).not.toContainText(/Google|Limited Use/);
+  await expect(page.getByRole('heading', { name: '官方帳號與 Google Drive' })).toBeVisible();
+  await expect(page.locator('main')).toContainText('Limited Use');
   await page.locator('.back').click();
   await expect(page).toHaveURL(/index\.html$/);
 });
