@@ -1,0 +1,96 @@
+import { expect, test } from '@playwright/test';
+
+const event = { timezone: 'Asia/Taipei', days: ['2026-12-12', '2026-12-13'] };
+const limits = { photoBytes: 20 << 20, videoBytes: 300 * 1048576, batchBytes: 500 * 1048576, files: 20, chunkBytes: 8 << 20 };
+
+async function intercept(page, handler) {
+  await page.route('https://**/*', async route => {
+    const url = new URL(route.request().url());
+    if (url.hostname === 'challenges.cloudflare.com') {
+      return route.fulfill({ contentType: 'text/javascript', body: 'window.turnstile = { render: (_, opts) => { opts.callback("mock-token"); return 1; }, reset: () => {} };' });
+    }
+    if (url.hostname.endsWith('.workers.dev')) return handler(route, url.pathname.slice('/api/v1/'.length));
+    if (route.request().resourceType() === 'image') {
+      return route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"/>' });
+    }
+    return route.abort();
+  });
+}
+
+for (const width of [320, 360, 390, 430, 768, 1024, 1440, 1920]) {
+  test(`guest layout at ${width}px`, async ({ page }, info) => {
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await intercept(page, route => route.fulfill({ json: { event: { ...event, uploadsEnabled: false }, limits } }));
+    await page.setViewportSize({ width, height: 800 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/');
+    await expect(page.locator('#fields')).toBeDisabled();
+    await expect(page.locator('#status')).toContainText('尚未開放');
+    const metrics = await page.locator('main').evaluate(main => {
+      const rect = main.getBoundingClientRect();
+      return { center: Math.abs(rect.left - (innerWidth - rect.right)), overflow: document.documentElement.scrollWidth - innerWidth };
+    });
+    expect(metrics.center).toBeLessThanOrEqual(2);
+    expect(metrics.overflow).toBeLessThanOrEqual(1);
+    await expect(page.locator('footer img')).toHaveCSS('width', '40px');
+    await expect(page.locator('footer a')).toHaveAttribute('href', 'privacy.html');
+    expect(errors).toEqual([]);
+    await page.screenshot({ path: info.outputPath('layout.png'), fullPage: true });
+  });
+}
+
+test('official policy and legacy redirect work', async ({ page }) => {
+  await intercept(page, route => route.abort());
+  await page.goto('/oauth-privacy.html');
+  await expect(page.locator('main')).toContainText('Limited Use');
+  await page.goto('/terms.html');
+  await expect(page).toHaveURL(/privacy\.html$/);
+  await expect(page.getByRole('heading', { name: '隱私權與分享說明' })).toBeVisible();
+  await expect(page.locator('main')).not.toContainText(/Google|Limited Use/);
+  await page.locator('.back').click();
+  await expect(page).toHaveURL(/index\.html$/);
+});
+
+test('keeps selection after interrupted upload and resumes the same batch', async ({ page }) => {
+  const items = [
+    { id: 'photo-1', original_name: 'renew-1.jpg', mime_type: 'image/jpeg', size_bytes: 3 },
+    { id: 'photo-2', original_name: 'renew-2.jpg', mime_type: 'image/jpeg', size_bytes: 3 },
+  ];
+  let batches = 0, failed = false;
+  const completed = new Set();
+  await intercept(page, async (route, action) => {
+    const send = json => route.fulfill({ json });
+    const id = route.request().headers()['x-file-id'];
+    switch (action) {
+      case 'event': return send({ event: { ...event, uploadsEnabled: true }, limits, turnstileSiteKey: 'mock' });
+      case 'batches': batches++; return send({ batch: { id: 'batch' }, credential: 'mock' });
+      case 'uploads/list': return send({ files: items });
+      case 'uploads/init': return send(completed.has(id) ? { done: true } : { session: 'mock' });
+      case 'uploads/status': return send({ offset: 0 });
+      case 'uploads/chunk':
+        if (id === 'photo-2' && !failed) {
+          failed = true;
+          return route.abort();
+        }
+        completed.add(id);
+        return send({ done: true, offset: 3 });
+      default: return route.abort();
+    }
+  });
+  await page.goto('/');
+  await page.locator('#day').selectOption('2026-12-13');
+  await page.locator('#files').setInputFiles(items.map(item => ({
+    name: item.original_name, mimeType: item.mime_type, buffer: Buffer.from([255, 216, 255]),
+  })));
+  await expect(page.locator('#go')).toBeDisabled();
+  await page.locator('#agree').check();
+  await page.locator('#go').click();
+  await expect(page.locator('#errorCard')).toBeVisible();
+  await expect(page.locator('#items li')).toHaveCount(2);
+  await expect(page.locator('#progress')).toHaveJSProperty('value', 50);
+  await page.locator('#go').click();
+  await expect(page.locator('#success')).toBeVisible();
+  expect(batches).toBe(1);
+  expect(completed.size).toBe(2);
+});
