@@ -161,3 +161,19 @@ test('rejects extra selection and displays a quota rejection without losing file
   await expect(page.locator('#items li')).toHaveCount(20);
   await page.locator('#errorCard').screenshot({ path: info.outputPath('quota-rejection.png') });
 });
+
+test('adds valid files from later picks and keeps the earlier selection', async ({ page }, info) => {
+  await intercept(page, route => route.fulfill({ json: { event: { ...event, uploadsEnabled: true }, limits, turnstileSiteKey: 'mock' } }));
+  await page.goto('/');
+  await expect(page.locator('#day')).toBeEnabled();
+  const jpg = (name) => ({ name, mimeType: 'image/jpeg', buffer: Buffer.from([255,216,255]) });
+  await page.locator('#files').setInputFiles(jpg('first.jpg'));
+  await page.locator('#files').setInputFiles([
+    jpg('next.jpg'),
+    { name: 'unsupported.txt', mimeType: 'text/plain', buffer: Buffer.from('x') },
+  ]);
+  await expect(page.locator('#status')).toContainText('新增 1 個，目前共 2 個');
+  await expect(page.locator('#items li')).toHaveCount(2);
+  await expect(page.locator('#errorCard')).toContainText('unsupported.txt');
+  await page.locator('#errorCard').screenshot({ path: info.outputPath('partial-selection.png') });
+});

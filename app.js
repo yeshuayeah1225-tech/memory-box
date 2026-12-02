@@ -19,9 +19,36 @@ async function request(path,options={}){
 function ready(){ $('go').disabled=busy||finished||!config?.event.uploadsEnabled||(!batch&&(!files.length||!token||!$('agree').checked)); }
 function render(){for(const [file,url] of previews){
   if(!files.includes(file)){URL.revokeObjectURL(url);previews.delete(file);}
-}$('items').replaceChildren();for(const f of files){const li=document.createElement('li'),t=mime(f);if(t?.startsWith('image/')&&!/hei[cf]/.test(t)){const img=document.createElement('img');img.alt='本機預覽';if(!previews.has(f))previews.set(f,URL.createObjectURL(f));img.src=previews.get(f);li.append(img);}const s=document.createElement('span');const entry=entries.find(x=>x.original_name===f.name);s.textContent=f.name+' · '+mb(f.size)+(entry?' · '+Math.floor((offsets.get(entry.id)||0)/f.size*100)+'%':'');li.append(s);if(!batch&&!busy){const b=document.createElement('button');b.type='button';b.textContent='移除';b.onclick=()=>{if(busy||batch)return;files=files.filter(x=>x!==f);render();};li.append(b);}$('items').append(li);}const total=files.reduce((a,f)=>a+f.size,0),sent=[...offsets.values()].reduce((a,n)=>a+n,0);$('total').textContent=files.length+' 個檔案 · '+mb(total);$('progress').value=total?Math.floor(sent/total*100):0;$('amount').textContent=$('progress').value+'% · '+mb(sent)+' / '+mb(total)+'（伺服器確認）';ready();}
+}$('items').replaceChildren();for(const f of files){const li=document.createElement('li'),t=mime(f);if(t?.startsWith('image/')&&!/hei[cf]/.test(t)){const img=document.createElement('img');img.alt='本機預覽';img.loading='lazy';img.decoding='async';if(!previews.has(f))previews.set(f,URL.createObjectURL(f));img.src=previews.get(f);li.append(img);}const s=document.createElement('span');const entry=entries.find(x=>x.original_name===f.name);s.textContent=f.name+' · '+mb(f.size)+(entry?' · '+Math.floor((offsets.get(entry.id)||0)/f.size*100)+'%':'');li.append(s);if(!batch&&!busy){const b=document.createElement('button');b.type='button';b.textContent='移除';b.onclick=()=>{if(busy||batch)return;files=files.filter(x=>x!==f);render();};li.append(b);}$('items').append(li);}const total=files.reduce((a,f)=>a+f.size,0),sent=[...offsets.values()].reduce((a,n)=>a+n,0);$('total').textContent=files.length+' 個檔案 · '+mb(total);$('progress').value=total?Math.floor(sent/total*100):0;$('amount').textContent=$('progress').value+'% · '+mb(sent)+' / '+mb(total)+'（伺服器確認）';ready();}
 function validate(list){const l=config.limits;if(list.length>l.files)throw Error('一次最多 '+l.files+' 個檔案');if(new Set(list.map(f=>f.name)).size!==list.length)throw Error('檔名重複，請先移除其中一個');let total=0;for(const f of list){const t=mime(f);if(!t||!f.size||f.size>(t.startsWith('image/')?l.photoBytes:l.videoBytes))throw Error('格式或容量不符合限制：'+f.name);total+=f.size;}if(total>l.batchBytes)throw Error('整批容量超過限制');}
-$('files').onchange=()=>{try{const next=[...files,...$('files').files];validate(next);files=next;document.querySelector('.peek')?.animate(matchMedia('(prefers-reduced-motion: reduce)').matches?[]:[{transform:'translateY(0)'},{transform:'translateY(-15px) rotate(-8deg)'},{transform:'translateY(0)'}],{duration:500});showError('');}catch(e){showError(e.message);}$('files').value='';render();};$('agree').onchange=ready;
+const fileInput=$('files');
+fileInput.addEventListener('click',()=>{
+  $('status').textContent='確認選取後，請等手機把檔案交給網站。';
+});
+fileInput.addEventListener('cancel',()=>{
+  $('status').textContent=files.length?'已選 '+files.length+' 個檔案，尚未上傳。':'準備好分享了嗎？';
+});
+fileInput.onchange=()=>{
+  const selected=Array.from(fileInput.files);
+  fileInput.value='';
+  if(busy||batch||!selected.length)return;
+  const next=[...files], rejected=[];
+  for(const file of selected){
+    try{
+      validate([...next,file]);
+      next.push(file);
+    }catch(error){
+      rejected.push(file.name+'：'+error.message);
+    }
+  }
+  const added=next.length-files.length;
+  files=next;
+  $('status').textContent='新增 '+added+' 個，目前共 '+files.length+' 個，尚未上傳。';
+  showError(rejected.length
+    ? '有 '+rejected.length+' 個檔案未加入，已保留可用的檔案。'+rejected.slice(0,2).join('；')
+    :'');
+  render();
+};$('agree').onchange=ready;
 function captcha(){if(!window.turnstile){$('status').textContent='人機驗證尚未載入';showError('請重新整理頁面，讓小怪物再試一次。');return;}widget=turnstile.render('#captcha',{sitekey:config.turnstileSiteKey,action:'memory_box_batch',size:'flexible',callback:t=>{token=t;ready();},'expired-callback':()=>{token='';ready();},'error-callback':()=>{token='';ready();showError('小怪物暫時無法確認你的身分，請稍後再試。');}});}
 async function load(){
   if(location.hash==='#preview-capacity-full'){
