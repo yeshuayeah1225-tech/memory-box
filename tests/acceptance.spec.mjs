@@ -130,3 +130,34 @@ test('back to top stays inside the white container at the footer', async ({ page
   await top.click();
   await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
 });
+
+test('capacity preview disables uploads without calling the API', async ({ page }, info) => {
+  let calls = 0;
+  await intercept(page, route => { calls++; return route.abort(); });
+  await page.goto('/#preview-capacity-full');
+  await expect(page.locator('#status')).toHaveText('容量不足預覽 · 不會送出檔案');
+  await expect(page.locator('#errorCard')).toContainText('上傳空間暫時不足');
+  await expect(page.locator('#files')).toBeDisabled();
+  await expect(page.locator('#go')).toBeDisabled();
+  expect(calls).toBe(0);
+  await page.locator('#errorCard').screenshot({ path: info.outputPath('capacity-full.png') });
+});
+
+test('rejects extra selection and displays a quota rejection without losing files', async ({ page }, info) => {
+  await intercept(page, (route, action) => action === 'event'
+    ? route.fulfill({ json: { event: { ...event, uploadsEnabled: true }, limits, turnstileSiteKey: 'mock' } })
+    : route.fulfill({ status: 409, json: { error: 'QUOTA_LIMIT' } }));
+  await page.goto('/');
+  const photo = index => ({ name: `fixture-${index}.jpg`, mimeType: 'image/jpeg', buffer: Buffer.from([255,216,255]) });
+  await expect(page.locator('#day')).toBeEnabled();
+  await page.locator('#files').setInputFiles(Array.from({ length: 20 }, (_, index) => photo(index)));
+  await page.locator('#files').setInputFiles(photo(20));
+  await expect(page.locator('#errorCard')).toContainText('一次最多 20');
+  await expect(page.locator('#items li')).toHaveCount(20);
+  await page.locator('#errorCard').screenshot({ path: info.outputPath('selection-limit.png') });
+  await page.locator('#agree').check();
+  await page.locator('#go').click();
+  await expect(page.locator('#errorCard')).toContainText('上傳空間暫時不足');
+  await expect(page.locator('#items li')).toHaveCount(20);
+  await page.locator('#errorCard').screenshot({ path: info.outputPath('quota-rejection.png') });
+});
