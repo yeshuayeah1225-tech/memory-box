@@ -98,7 +98,13 @@ test('keeps selection after interrupted upload and resumes the same batch', asyn
     await marketLink.click();
     await expect(page.locator('#errorCard')).toBeVisible();
     await expect(page.getByRole('dialog', { name: /小怪物遇到/ })).toContainText('這批還沒傳完');
+    await page.evaluate(() => {
+      window.showError('這批還沒傳完');
+      window.showError('這批還沒傳完');
+    });
+    await expect(page.locator('dialog[open]')).toHaveCount(1);
     await page.locator('#dismissError').click();
+    await expect(page.locator('dialog[open]')).toHaveCount(0);
   } finally {
     releaseBatch();
   }
@@ -108,7 +114,11 @@ test('keeps selection after interrupted upload and resumes the same batch', asyn
   await page.locator('#dismissError').click();
   await page.locator('#go').click();
   await expect(page.locator('#success')).toBeVisible();
+  await page.evaluate(() => window.showError('late verification notice'));
+  await expect(page.locator('dialog[open]')).toHaveCount(1);
+  await expect(page.locator('#errorCard')).not.toBeVisible();
   await page.locator('#again').click();
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
   await expect(page.locator('#success')).not.toBeVisible();
   await expect(page.locator('#day')).toBeEnabled();
   await expect(page.locator('#agree')).not.toBeChecked();
@@ -137,8 +147,8 @@ test('capacity preview disables uploads without calling the API', async ({ page 
   let calls = 0;
   await intercept(page, route => { calls++; return route.abort(); });
   await page.goto('/#preview-capacity-full');
-  await expect(page.locator('#status')).toHaveText('容量不足預覽 · 不會送出檔案');
-  await expect(page.locator('#errorCard')).toContainText('上傳空間暫時不足');
+  await expect(page.locator('#status')).toHaveText('暫停收件預覽 · 不會送出檔案');
+  await expect(page.locator('#errorCard')).toContainText('目前暫停收件');
   await expect(page.locator('#files')).toBeDisabled();
   await expect(page.locator('#go')).toBeDisabled();
   expect(calls).toBe(0);
@@ -160,7 +170,7 @@ test('rejects extra selection and displays a quota rejection without losing file
   await page.locator('#dismissError').click();
   await page.locator('#agree').check();
   await page.locator('#go').click();
-  await expect(page.locator('#errorCard')).toContainText('上傳空間暫時不足');
+  await expect(page.locator('#errorCard')).toContainText('目前暫停收件');
   await expect(page.locator('#items li')).toHaveCount(20);
   await page.locator('#errorCard').screenshot({ path: info.outputPath('quota-rejection.png') });
 });
