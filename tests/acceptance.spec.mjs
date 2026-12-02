@@ -94,6 +94,10 @@ test('keeps selection after interrupted upload and resumes the same batch', asyn
     await expect(page.locator('#day')).toBeDisabled();
     await expect(page.locator('#go')).toBeDisabled();
     await expect(page.locator('#items button')).toHaveCount(0);
+    const marketLink = page.locator('a[href*="renew-2026"]').first();
+    await marketLink.click();
+    await expect(page.locator('#errorCard')).toBeVisible();
+    await expect(page.locator('#errorCard')).toContainText('這批還沒傳完');
   } finally {
     releaseBatch();
   }
@@ -102,6 +106,10 @@ test('keeps selection after interrupted upload and resumes the same batch', asyn
   await expect(page.locator('#progress')).toHaveJSProperty('value', 50);
   await page.locator('#go').click();
   await expect(page.locator('#success')).toBeVisible();
+  await page.locator('#again').click();
+  await expect(page.locator('#success')).not.toBeVisible();
+  await expect(page.locator('#day')).toBeEnabled();
+  await expect(page.locator('#agree')).not.toBeChecked();
   expect(batches).toBe(1);
   expect(completed.size).toBe(2);
 });
