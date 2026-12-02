@@ -56,7 +56,7 @@ test('official policy and legacy redirect work', async ({ page }) => {
 test('keeps selection after interrupted upload and resumes the same batch', async ({ page }) => {
   const items = [
     { id: 'photo-1', original_name: 'renew-1.jpg', mime_type: 'image/jpeg', size_bytes: 3 },
-    { id: 'photo-2', original_name: 'renew-2.jpg', mime_type: 'image/jpeg', size_bytes: 3 },
+    { id: 'video-2', original_name: 'renew-2.mp4', mime_type: 'video/mp4', size_bytes: 3 },
   ];
   let batches = 0, failed = false;
   const completed = new Set();
@@ -72,7 +72,7 @@ test('keeps selection after interrupted upload and resumes the same batch', asyn
       case 'uploads/init': return send(completed.has(id) ? { done: true } : { session: 'mock' });
       case 'uploads/status': return send({ offset: 0 });
       case 'uploads/chunk':
-        if (id === 'photo-2' && !failed) {
+        if (id === 'video-2' && !failed) {
           failed = true;
           return route.abort();
         }
@@ -189,4 +189,21 @@ test('adds valid files from later picks and keeps the earlier selection', async 
   await expect(page.locator('#items li')).toHaveCount(2);
   await expect(page.locator('#errorCard')).toContainText('unsupported.txt');
   await page.locator('#errorCard').screenshot({ path: info.outputPath('partial-selection.png') });
+});
+
+test('enforces per-file and batch size without losing accepted files', async ({ page }) => {
+  const smallLimits = { ...limits, photoBytes: 5, videoBytes: 8, batchBytes: 8 };
+  await intercept(page, route => route.fulfill({ json: { event: { ...event, uploadsEnabled: true }, limits: smallLimits, turnstileSiteKey: 'mock' } }));
+  await page.goto('/');
+  await expect(page.locator('#day')).toBeEnabled();
+  await page.locator('#files').setInputFiles([
+    { name:'kept.jpg', mimeType:'image/jpeg', buffer:Buffer.alloc(5) },
+    { name:'too-large.jpg', mimeType:'image/jpeg', buffer:Buffer.alloc(6) },
+    { name:'over-batch.mp4', mimeType:'video/mp4', buffer:Buffer.alloc(4) },
+  ]);
+  await expect(page.locator('#errorCard')).toContainText('too-large.jpg');
+  await expect(page.locator('#errorCard')).toContainText('整批容量超過限制');
+  await page.locator('#dismissError').click();
+  await expect(page.locator('#items li')).toHaveCount(1);
+  await expect(page.locator('#items')).toContainText('kept.jpg');
 });
