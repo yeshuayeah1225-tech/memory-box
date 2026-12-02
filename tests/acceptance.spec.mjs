@@ -97,13 +97,15 @@ test('keeps selection after interrupted upload and resumes the same batch', asyn
     const marketLink = page.locator('a[href*="renew-2026"]').first();
     await marketLink.click();
     await expect(page.locator('#errorCard')).toBeVisible();
-    await expect(page.locator('#errorCard')).toContainText('這批還沒傳完');
+    await expect(page.getByRole('dialog', { name: /小怪物遇到/ })).toContainText('這批還沒傳完');
+    await page.locator('#dismissError').click();
   } finally {
     releaseBatch();
   }
   await expect(page.locator('#errorCard')).toBeVisible();
   await expect(page.locator('#items li')).toHaveCount(2);
   await expect(page.locator('#progress')).toHaveJSProperty('value', 50);
+  await page.locator('#dismissError').click();
   await page.locator('#go').click();
   await expect(page.locator('#success')).toBeVisible();
   await page.locator('#again').click();
@@ -155,6 +157,7 @@ test('rejects extra selection and displays a quota rejection without losing file
   await expect(page.locator('#errorCard')).toContainText('一次最多 20');
   await expect(page.locator('#items li')).toHaveCount(20);
   await page.locator('#errorCard').screenshot({ path: info.outputPath('selection-limit.png') });
+  await page.locator('#dismissError').click();
   await page.locator('#agree').check();
   await page.locator('#go').click();
   await expect(page.locator('#errorCard')).toContainText('上傳空間暫時不足');
