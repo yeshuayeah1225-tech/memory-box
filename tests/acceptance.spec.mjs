@@ -60,12 +60,14 @@ test('keeps selection after interrupted upload and resumes the same batch', asyn
   ];
   let batches = 0, failed = false;
   const completed = new Set();
+  let releaseBatch;
+  const batchGate = new Promise(resolve => { releaseBatch = resolve; });
   await intercept(page, async (route, action) => {
     const send = json => route.fulfill({ json });
     const id = route.request().headers()['x-file-id'];
     switch (action) {
       case 'event': return send({ event: { ...event, uploadsEnabled: true }, limits, turnstileSiteKey: 'mock' });
-      case 'batches': batches++; return send({ batch: { id: 'batch' }, credential: 'mock' });
+      case 'batches': batches++; await batchGate; return send({ batch: { id: 'batch' }, credential: 'mock' });
       case 'uploads/list': return send({ files: items });
       case 'uploads/init': return send(completed.has(id) ? { done: true } : { session: 'mock' });
       case 'uploads/status': return send({ offset: 0 });
@@ -87,6 +89,14 @@ test('keeps selection after interrupted upload and resumes the same batch', asyn
   await expect(page.locator('#go')).toBeDisabled();
   await page.locator('#agree').check();
   await page.locator('#go').click();
+  try {
+    await expect(page.locator('#status')).toContainText("上傳中，建議停留在此頁，暫時不要切換 App、鎖定螢幕或重新整理。");
+    await expect(page.locator('#day')).toBeDisabled();
+    await expect(page.locator('#go')).toBeDisabled();
+    await expect(page.locator('#items button')).toHaveCount(0);
+  } finally {
+    releaseBatch();
+  }
   await expect(page.locator('#errorCard')).toBeVisible();
   await expect(page.locator('#items li')).toHaveCount(2);
   await expect(page.locator('#progress')).toHaveJSProperty('value', 50);
