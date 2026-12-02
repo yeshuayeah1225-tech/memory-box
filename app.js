@@ -23,7 +23,15 @@ function render(){for(const [file,url] of previews){
 function validate(list){const l=config.limits;if(list.length>l.files)throw Error('一次最多 '+l.files+' 個檔案');if(new Set(list.map(f=>f.name)).size!==list.length)throw Error('檔名重複，請先移除其中一個');let total=0;for(const f of list){const t=mime(f);if(!t||!f.size||f.size>(t.startsWith('image/')?l.photoBytes:l.videoBytes))throw Error('格式或容量不符合限制：'+f.name);total+=f.size;}if(total>l.batchBytes)throw Error('整批容量超過限制');}
 $('files').onchange=()=>{try{const next=[...files,...$('files').files];validate(next);files=next;document.querySelector('.peek')?.animate(matchMedia('(prefers-reduced-motion: reduce)').matches?[]:[{transform:'translateY(0)'},{transform:'translateY(-15px) rotate(-8deg)'},{transform:'translateY(0)'}],{duration:500});showError('');}catch(e){showError(e.message);}$('files').value='';render();};$('agree').onchange=ready;
 function captcha(){if(!window.turnstile){$('status').textContent='人機驗證尚未載入';showError('請重新整理頁面，讓小怪物再試一次。');return;}widget=turnstile.render('#captcha',{sitekey:config.turnstileSiteKey,action:'memory_box_batch',size:'flexible',callback:t=>{token=t;ready();},'expired-callback':()=>{token='';ready();},'error-callback':()=>{token='';ready();showError('小怪物暫時無法確認你的身分，請稍後再試。');}});}
-async function load(){try{config=await request('event');for(const d of config.event.days){const o=document.createElement('option');o.value=d;o.textContent=d;$('day').append(o);}const today=new Intl.DateTimeFormat('sv-SE',{timeZone:config.event.timezone}).format(new Date());if(config.event.days.includes(today))$('day').value=today;const l=config.limits;$('limits').textContent=`最多 ${l.files} 個檔案；照片 ${mb(l.photoBytes)}、影片 ${mb(l.videoBytes)}、整批 ${mb(l.batchBytes)}`;$('status').textContent=config.event.uploadsEnabled?'準備好分享了嗎？':'目前尚未開放上傳，期待市集與你相見！';$('fields').disabled=!config.event.uploadsEnabled;if(config.event.uploadsEnabled)captcha();}catch{$('status').textContent='暫時無法確認活動狀態';showError('小怪物暫時連不上市集，請稍後再試。',true);}ready();}
+async function load(){
+  if(location.hash==='#preview-capacity-full'){
+    $('fields').disabled=true;
+    $('go').disabled=true;
+    $('status').textContent='容量不足預覽 · 不會送出檔案';
+    showError('市集的上傳空間暫時不足，請保留原檔，晚點再試。');
+    return;
+  }
+try{config=await request('event');for(const d of config.event.days){const o=document.createElement('option');o.value=d;o.textContent=d;$('day').append(o);}const today=new Intl.DateTimeFormat('sv-SE',{timeZone:config.event.timezone}).format(new Date());if(config.event.days.includes(today))$('day').value=today;const l=config.limits;$('limits').textContent=`最多 ${l.files} 個檔案；照片 ${mb(l.photoBytes)}、影片 ${mb(l.videoBytes)}、整批 ${mb(l.batchBytes)}`;$('status').textContent=config.event.uploadsEnabled?'準備好分享了嗎？':'目前尚未開放上傳，期待市集與你相見！';$('fields').disabled=!config.event.uploadsEnabled;if(config.event.uploadsEnabled)captcha();}catch{$('status').textContent='暫時無法確認活動狀態';showError('小怪物暫時連不上市集，請稍後再試。',true);}ready();}
 function verifyEntries(list){
   if(!Array.isArray(list)||list.length!==files.length||new Set(list.map(item=>item.id)).size!==files.length||
     new Set(list.map(item=>item.original_name)).size!==files.length||
