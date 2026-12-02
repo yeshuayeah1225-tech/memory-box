@@ -1,8 +1,13 @@
 'use strict';
 const $=id=>document.getElementById(id), API='https://yeshuayeah-memory-box.yeshuayeah1225.workers.dev/api/v1/', ART='https://yeshuayeah1225-tech.github.io/prayer-box/art/';
 document.querySelectorAll('[data-art]').forEach(i=>i.src=ART+'character-'+i.dataset.art+'.webp');
+const collectionPausedMessage='市集收到的照片和影片比較多，目前暫停收件。請保留原檔，晚點再試。';
 function showError(message,retry=false){
   const dialog=$('errorCard');
+  const paused=message===collectionPausedMessage;
+  $('errorTitle').textContent=paused?'目前暫停收件':'哎呀，小怪物遇到一點小狀況！';
+  $('errorTitle').style.color=paused?'#942e26':'';
+  $('errorTitle').style.fontSize=paused?'1.25rem':'';
   $('error').textContent=message;
   $('retryLoad').hidden=!retry;
   if(message&&!dialog.open&&!$('success').open)dialog.showModal();
@@ -62,7 +67,7 @@ async function load(){
     $('fields').disabled=true;
     $('go').disabled=true;
     $('status').textContent='暫停收件預覽 · 不會送出檔案';
-    showError('市集收到的照片和影片比較多，目前暫停收件。請保留原檔，晚點再試。');
+    showError(collectionPausedMessage);
     return;
   }
 try{config=await request('event');for(const d of config.event.days){const o=document.createElement('option');o.value=d;o.textContent=d;$('day').append(o);}const today=new Intl.DateTimeFormat('sv-SE',{timeZone:config.event.timezone}).format(new Date());if(config.event.days.includes(today))$('day').value=today;const l=config.limits;$('limits').textContent=`最多 ${l.files} 個檔案；照片 ${mb(l.photoBytes)}、影片 ${mb(l.videoBytes)}、整批 ${mb(l.batchBytes)}`;$('status').textContent=config.event.uploadsEnabled?'準備好分享了嗎？':'目前尚未開放上傳，期待市集與你相見！';$('fields').disabled=!config.event.uploadsEnabled;if(config.event.uploadsEnabled)captcha();}catch{$('status').textContent='暫時無法確認活動狀態';showError('小怪物暫時連不上市集，請稍後再試。',true);}ready();}
@@ -80,7 +85,7 @@ function verifyOffset(response,size){
   return response.offset;
 }
 async function call(action,body=null,headers={}){return request('uploads/'+action,{method:'POST',headers:{'X-Batch-Id':batch.batch.id,'X-Batch-Token':batch.credential,...headers},body});}
-$('form').onsubmit=async e=>{e.preventDefault();if(busy||finished||!config?.event.uploadsEnabled)return;busy=true;$('fields').disabled=true;render();$('progressBox').hidden=false;showError('');$('status').textContent='上傳中，建議停留在此頁，暫時不要切換 App、鎖定螢幕或重新整理。';try{if(!batch){validate(files);batch=await request('batches',{method:'POST',body:new URLSearchParams({day:$('day').value,files:JSON.stringify(files.map(f=>({name:f.name,type:mime(f),size:f.size}))),'cf-turnstile-response':token})});}if(!entries.length)entries=verifyEntries((await call('list')).files);for(const item of entries){const f=files.find(x=>x.name===item.original_name&&x.size===item.size_bytes&&mime(x)===item.mime_type);if(!f)throw Error('FILE_MISMATCH');const h={'X-File-Id':item.id};let d=await call('init',null,h);if(!d.done){const sh={...h,'X-Upload-Session':d.session};d=await call('status',null,sh);offsets.set(item.id,verifyOffset(d,f.size));render();while(!d.done){const n=d.offset;d=await call('chunk',f.slice(n,Math.min(n+config.limits.chunkBytes,f.size)),{...sh,'X-Upload-Offset':String(n),'Content-Type':'application/octet-stream'});if(!d.done&&d.offset<=n)throw Error('NO_PROGRESS');offsets.set(item.id,verifyOffset(d,f.size));if(!d.done)render();}}offsets.set(item.id,f.size);render();}finished=true;files=[];entries=[];batch=null;offsets.clear();$('agree').checked=false;$('progressBox').hidden=true;$('status').textContent='這批已上傳完成';render();showError('');$('success').showModal();}catch(e){$('status').textContent='上傳暫停';showError(e.message==='QUOTA_LIMIT'?'市集收到的照片和影片比較多，目前暫停收件。請保留原檔，晚點再試。':batch?'請保留此頁，回到前景並確認網路後，按「繼續上傳」。':'暫時無法開始上傳。你選好的檔案還在，請重新驗證後再試一次。');$('go').textContent=batch?'繼續上傳':'分享我的市集瞬間';if(!batch){$('fields').disabled=false;token='';if(widget!==undefined&&window.turnstile)turnstile.reset(widget);}}finally{busy=false;if(!batch&&!finished)render();else ready();}};
+$('form').onsubmit=async e=>{e.preventDefault();if(busy||finished||!config?.event.uploadsEnabled)return;busy=true;$('fields').disabled=true;render();$('progressBox').hidden=false;showError('');$('status').textContent='上傳中，建議停留在此頁，暫時不要切換 App、鎖定螢幕或重新整理。';try{if(!batch){validate(files);batch=await request('batches',{method:'POST',body:new URLSearchParams({day:$('day').value,files:JSON.stringify(files.map(f=>({name:f.name,type:mime(f),size:f.size}))),'cf-turnstile-response':token})});}if(!entries.length)entries=verifyEntries((await call('list')).files);for(const item of entries){const f=files.find(x=>x.name===item.original_name&&x.size===item.size_bytes&&mime(x)===item.mime_type);if(!f)throw Error('FILE_MISMATCH');const h={'X-File-Id':item.id};let d=await call('init',null,h);if(!d.done){const sh={...h,'X-Upload-Session':d.session};d=await call('status',null,sh);offsets.set(item.id,verifyOffset(d,f.size));render();while(!d.done){const n=d.offset;d=await call('chunk',f.slice(n,Math.min(n+config.limits.chunkBytes,f.size)),{...sh,'X-Upload-Offset':String(n),'Content-Type':'application/octet-stream'});if(!d.done&&d.offset<=n)throw Error('NO_PROGRESS');offsets.set(item.id,verifyOffset(d,f.size));if(!d.done)render();}}offsets.set(item.id,f.size);render();}finished=true;files=[];entries=[];batch=null;offsets.clear();$('agree').checked=false;$('progressBox').hidden=true;$('status').textContent='這批已上傳完成';render();showError('');$('success').showModal();}catch(e){$('status').textContent='上傳暫停';showError(e.message==='QUOTA_LIMIT'?collectionPausedMessage:batch?'請保留此頁，回到前景並確認網路後，按「繼續上傳」。':'暫時無法開始上傳。你選好的檔案還在，請重新驗證後再試一次。');$('go').textContent=batch?'繼續上傳':'分享我的市集瞬間';if(!batch){$('fields').disabled=false;token='';if(widget!==undefined&&window.turnstile)turnstile.reset(widget);}}finally{busy=false;if(!batch&&!finished)render();else ready();}};
 $('again').onclick=()=>$('success').close();
 $('success').addEventListener('close',()=>{
   finished=false;
