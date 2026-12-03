@@ -1,0 +1,35 @@
+name: Frontend source security scan
+on:
+  push:
+    branches: [renew-frontend-source-review-dec03]
+permissions:
+  contents: read
+jobs:
+  scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --disable-pip-version-check semgrep==1.188.0
+      - name: Scan frontend source and report rule IDs
+        env:
+          SEMGREP_SEND_METRICS: 'off'
+        run: |
+          semgrep --version
+          semgrep scan --config p/javascript --config p/secrets --metrics=off --disable-version-check --json-output "$RUNNER_TEMP/renew-sast.json" --quiet app.js index.html privacy.html oauth-privacy.html terms.html > "$RUNNER_TEMP/renew-sast.log" 2>&1 || scan_status=$?
+          python - "${scan_status:-0}" <<'RENEW'
+          import json, os, pathlib, sys
+          path = pathlib.Path(os.environ['RUNNER_TEMP']) / 'renew-sast.json'
+          if not path.exists():
+              print('Semgrep did not produce a JSON report')
+              raise SystemExit(2)
+          data = json.loads(path.read_text())
+          findings = [{'rule': x['check_id'], 'path': x['path'], 'line': x['start']['line'], 'severity': x['extra']['severity']} for x in data.get('results', [])]
+          print(json.dumps({'findings': findings, 'scanned': data.get('paths', {}).get('scanned', []), 'errors': [e.get('type') for e in data.get('errors', [])]}))
+          raise SystemExit(int(sys.argv[1]) or (2 if data.get('errors') else int(bool(findings))))
+          RENEW
