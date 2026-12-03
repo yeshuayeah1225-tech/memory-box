@@ -53,13 +53,14 @@ test('official policy and legacy redirect work', async ({ page }) => {
   await expect(page).toHaveURL(/index\.html$/);
 });
 
-test('keeps selection after interrupted upload and resumes the same batch', async ({ page }) => {
+for (const inlineFiles of [false, true]) test(`keeps selection after interrupted upload and resumes the same batch (${inlineFiles ? 'inline' : 'legacy'} file list)`, async ({ page }) => {
   const items = [
     { id: 'photo-1', original_name: 'renew-1.jpg', mime_type: 'image/jpeg', size_bytes: 3 },
     { id: 'video-2', original_name: 'renew-2.mp4', mime_type: 'video/mp4', size_bytes: 3 },
   ];
   let batches = 0, failed = false;
   const statusRequests = [];
+  let listRequests = 0;
   const completed = new Set();
   let releaseBatch;
   const batchGate = new Promise(resolve => { releaseBatch = resolve; });
@@ -68,8 +69,8 @@ test('keeps selection after interrupted upload and resumes the same batch', asyn
     const id = route.request().headers()['x-file-id'];
     switch (action) {
       case 'event': return send({ event: { ...event, uploadsEnabled: true }, limits, turnstileSiteKey: 'mock' });
-      case 'batches': batches++; await batchGate; return send({ batch: { id: 'batch' }, credential: 'mock' });
-      case 'uploads/list': return send({ files: items });
+      case 'batches': batches++; await batchGate; return send({ batch: { id: 'batch' }, credential: 'mock', ...(inlineFiles ? { files: items } : {}) });
+      case 'uploads/list': listRequests++; return send({ files: items });
       case 'uploads/init':
         if (completed.has(id)) return send({ done: true });
         return send(id === 'video-2' && !failed ? { session: 'mock', offset: 0 } : { session: 'mock' });
@@ -130,6 +131,7 @@ test('keeps selection after interrupted upload and resumes the same batch', asyn
   expect(batches).toBe(1);
   expect(completed.size).toBe(2);
   expect(statusRequests).toEqual(['photo-1', 'video-2']);
+  expect(listRequests).toBe(inlineFiles ? 0 : 1);
 });
 
 test('back to top stays inside the white container at the footer', async ({ page }) => {
