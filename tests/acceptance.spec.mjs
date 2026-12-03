@@ -59,6 +59,7 @@ test('keeps selection after interrupted upload and resumes the same batch', asyn
     { id: 'video-2', original_name: 'renew-2.mp4', mime_type: 'video/mp4', size_bytes: 3 },
   ];
   let batches = 0, failed = false;
+  const statusRequests = [];
   const completed = new Set();
   let releaseBatch;
   const batchGate = new Promise(resolve => { releaseBatch = resolve; });
@@ -69,8 +70,12 @@ test('keeps selection after interrupted upload and resumes the same batch', asyn
       case 'event': return send({ event: { ...event, uploadsEnabled: true }, limits, turnstileSiteKey: 'mock' });
       case 'batches': batches++; await batchGate; return send({ batch: { id: 'batch' }, credential: 'mock' });
       case 'uploads/list': return send({ files: items });
-      case 'uploads/init': return send(completed.has(id) ? { done: true } : { session: 'mock' });
-      case 'uploads/status': return send({ offset: 0 });
+      case 'uploads/init':
+        if (completed.has(id)) return send({ done: true });
+        return send(id === 'video-2' && !failed ? { session: 'mock', offset: 0 } : { session: 'mock' });
+      case 'uploads/status':
+        statusRequests.push(id);
+        return send({ offset: 0 });
       case 'uploads/chunk':
         if (id === 'video-2' && !failed) {
           failed = true;
@@ -124,6 +129,7 @@ test('keeps selection after interrupted upload and resumes the same batch', asyn
   await expect(page.locator('#agree')).not.toBeChecked();
   expect(batches).toBe(1);
   expect(completed.size).toBe(2);
+  expect(statusRequests).toEqual(['photo-1', 'video-2']);
 });
 
 test('back to top stays inside the white container at the footer', async ({ page }) => {
