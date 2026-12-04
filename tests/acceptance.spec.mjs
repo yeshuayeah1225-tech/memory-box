@@ -215,3 +215,73 @@ test('enforces per-file and batch size without losing accepted files', async ({ 
   await expect(page.locator('#items li')).toHaveCount(1);
   await expect(page.locator('#items')).toContainText('kept.jpg');
 });
+
+
+test('keeps the selected photo and shows a single dialog when uploads are rate limited', async ({ page }, info) => {
+  await intercept(page, (route, action) => action === 'event'
+    ? route.fulfill({ json: { event: { ...event, uploadsEnabled: true }, limits, turnstileSiteKey: 'mock' } })
+    : route.fulfill({ status: 429, json: { error: 'UPLOAD_RATE_LIMITED' } }));
+  await page.goto('/');
+  await expect(page.locator('#day')).toBeEnabled();
+  await page.locator('#files').setInputFiles({
+    name: 'renew.jpg', mimeType: 'image/jpeg', buffer: Buffer.from([255, 216, 255]),
+  });
+  await page.locator('#agree').check();
+  await page.locator('#go').click();
+  await expect(page.locator('dialog[open]')).toHaveCount(1);
+  await expect(page.locator('#errorCard')).toContainText('你選好的檔案還在');
+  await page.locator('#errorCard').screenshot({ path: info.outputPath('upload-rate-limit.png') });
+  await page.locator('#dismissError').click();
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+  await expect(page.locator('#items li')).toHaveCount(1);
+});
+
+test('rotates waiting text without advancing progress and centers success after scrolling', async ({ page }, info) => {
+  const photo = { id: 'photo', original_name: 'renew.jpg', mime_type: 'image/jpeg', size_bytes: 3 };
+  let releaseUpload;
+  const uploadGate = new Promise(resolve => { releaseUpload = resolve; });
+  await page.setViewportSize({ width: 390, height: 700 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.clock.install();
+  await intercept(page, async (route, action) => {
+    const send = json => route.fulfill({ json });
+    switch (action) {
+      case 'event': return send({ event: { ...event, uploadsEnabled: true }, limits, turnstileSiteKey: 'mock' });
+      case 'batches': return send({ batch: { id: 'batch' }, credential: 'mock', files: [photo] });
+      case 'uploads/init': return send({ session: 'mock', offset: 0 });
+      case 'uploads/chunk': await uploadGate; return send({ done: true, offset: 3 });
+      default: return route.abort();
+    }
+  });
+  await page.goto('/');
+  await expect(page.locator('#day')).toBeEnabled();
+  await page.locator('#files').setInputFiles({
+    name: photo.original_name, mimeType: photo.mime_type, buffer: Buffer.from([255, 216, 255]),
+  });
+  await page.locator('#agree').check();
+  await page.locator('#go').click();
+  try {
+    await expect(page.locator('#waitingNote')).toContainText('正在處理第 1 / 1 個檔案');
+    await expect(page.locator('#progressBox strong')).toContainText('小怪物們正在努力搬運');
+    await page.clock.fastForward(8100);
+    await expect(page.locator('#progressBox strong')).toContainText('一點一滴');
+    await expect(page.locator('#waitingNote')).toContainText('已完成 0 / 1 個');
+    await expect(page.locator('#progress')).toHaveJSProperty('value', 0);
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+    await page.screenshot({ path: info.outputPath('upload-waiting.png') });
+  } finally {
+    releaseUpload();
+  }
+  const dialog = page.locator('#success');
+  await expect(dialog).toBeVisible();
+  const position = await dialog.evaluate(element => {
+    const bounds = element.getBoundingClientRect();
+    return { centerError: Math.abs(bounds.top + bounds.height / 2 - innerHeight / 2), scrollY };
+  });
+  expect(position.centerError).toBeLessThanOrEqual(3);
+  expect(position.scrollY).toBeGreaterThan(0);
+  await page.screenshot({ path: info.outputPath('scrolled-upload-success.png') });
+  await page.locator('#again').click();
+  await expect(page.locator('#day')).toBeEnabled();
+});
