@@ -2,7 +2,7 @@ name: Browser acceptance
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, renew-upload-faster-init]
   workflow_dispatch:
 permissions:
   contents: read
