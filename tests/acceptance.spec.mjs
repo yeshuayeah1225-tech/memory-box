@@ -348,3 +348,30 @@ test('HTTP 503 shows a centered error and resumes at the confirmed offset', asyn
   expect(statusCalls).toBe(1);
   expect(offsets).toEqual(['0', '3', '3']);
 });
+
+test('shows that collection closed after the guest selected a file', async ({ page }, info) => {
+  let uploadCalls = 0;
+  await intercept(page, (route, action) => {
+    if (action === 'event') {
+      return route.fulfill({ json: { event: { ...event, uploadsEnabled: true }, limits, turnstileSiteKey: 'mock' } });
+    }
+    if (action === 'batches') {
+      return route.fulfill({ status: 409, json: { error: 'UPLOADS_CLOSED' } });
+    }
+    uploadCalls++;
+    return route.abort();
+  });
+  await page.goto('/');
+  await expect(page.locator('#day')).toBeEnabled();
+  await page.locator('#files').setInputFiles({
+    name: 'renew.jpg', mimeType: 'image/jpeg', buffer: Buffer.from([255, 216, 255]),
+  });
+  await page.locator('#agree').check();
+  await page.locator('#go').click();
+  const error = page.locator('#errorCard');
+  await expect(error).toContainText('市集目前未開放收件');
+  await expect(page.locator('#items li')).toHaveCount(1);
+  await expect(page.locator('dialog[open]')).toHaveCount(1);
+  expect(uploadCalls).toBe(0);
+  await error.screenshot({ path: info.outputPath('collection-closed-after-selection.png') });
+});
