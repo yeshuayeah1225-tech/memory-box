@@ -285,3 +285,66 @@ test('rotates waiting text without advancing progress and centers success after 
   await page.locator('#again').click();
   await expect(page.locator('#day')).toBeEnabled();
 });
+
+test('HTTP 503 shows a centered error and resumes at the confirmed offset', async ({ page }, info) => {
+  const photo = { id: 'photo-503', original_name: 'renew.jpg', mime_type: 'image/jpeg', size_bytes: 6 };
+  let releaseFailure;
+  const failureGate = new Promise(resolve => { releaseFailure = resolve; });
+  let batchCalls = 0;
+  let statusCalls = 0;
+  const offsets = [];
+  await page.setViewportSize({ width: 390, height: 700 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await intercept(page, async (route, action) => {
+    const send = json => route.fulfill({ json });
+    switch (action) {
+      case 'event': return send({ event: { ...event, uploadsEnabled: true }, limits: { ...limits, chunkBytes: 3 }, turnstileSiteKey: 'mock' });
+      case 'batches': batchCalls++; return send({ batch: { id: 'batch-503' }, credential: 'mock', files: [photo] });
+      case 'uploads/init': return send({ session: 'mock', ...(offsets.length === 0 ? { offset: 0 } : {}) });
+      case 'uploads/status': statusCalls++; return send({ offset: 3 });
+      case 'uploads/chunk': {
+        const headers = route.request().headers();
+        offsets.push(headers['x-upload-offset']);
+        if (offsets.length === 1) return send({ done: false, offset: 3 });
+        if (offsets.length === 2) {
+          await failureGate;
+          return route.fulfill({ status: 503, json: { error: 'TEMPORARY_UNAVAILABLE' } });
+        }
+        return send({ done: true, offset: 6 });
+      }
+      default: return route.abort();
+    }
+  });
+  await page.goto('/');
+  await expect(page.locator('#day')).toBeEnabled();
+  await page.locator('#files').setInputFiles({
+    name: photo.original_name, mimeType: photo.mime_type, buffer: Buffer.from([255, 216, 255, 0, 0, 0]),
+  });
+  await page.locator('#agree').check();
+  await page.locator('#go').click();
+  try {
+    await expect(page.locator('#progress')).toHaveJSProperty('value', 50);
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  } finally {
+    releaseFailure();
+  }
+  const error = page.locator('#errorCard');
+  await expect(error).toContainText('繼續上傳');
+  await expect(page.locator('dialog[open]')).toHaveCount(1);
+  const position = await error.evaluate(element => {
+    const bounds = element.getBoundingClientRect();
+    return { centerError: Math.abs(bounds.top + bounds.height / 2 - innerHeight / 2), scrollY };
+  });
+  expect(position.centerError).toBeLessThanOrEqual(3);
+  expect(position.scrollY).toBeGreaterThan(0);
+  await expect(page.locator('#items li')).toHaveCount(1);
+  await expect(page.locator('#progress')).toHaveJSProperty('value', 50);
+  await error.screenshot({ path: info.outputPath('upload-503-mobile.png') });
+  await page.locator('#dismissError').click();
+  await page.locator('#go').click();
+  await expect(page.locator('#success')).toBeVisible();
+  expect(batchCalls).toBe(1);
+  expect(statusCalls).toBe(1);
+  expect(offsets).toEqual(['0', '3', '3']);
+});
